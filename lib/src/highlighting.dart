@@ -47,6 +47,34 @@ class SyntaxHighlightingController extends TextEditingController {
       return TextSpan(style: style, text: text);
     }
 
+    final composing = value.composing;
+    final showComposing = withComposing && value.isComposingRangeValid && !composing.isCollapsed;
+
+    // Tokenize the full formula first. A composing boundary can fall inside
+    // a function or string, so splitting before matching would lose its style.
+    void addSpan(int start, int end, TextStyle? spanStyle) {
+      if (!showComposing || end <= composing.start || start >= composing.end) {
+        children.add(TextSpan(text: text.substring(start, end), style: spanStyle));
+        return;
+      }
+
+      final from = composing.start.clamp(start, end);
+      final to = composing.end.clamp(start, end);
+      if (start < from) {
+        children.add(TextSpan(text: text.substring(start, from), style: spanStyle));
+      }
+      final markedStyle = (spanStyle ?? const TextStyle()).copyWith(
+        decoration: TextDecoration.combine([
+          if (spanStyle?.decoration != null) spanStyle!.decoration!,
+          TextDecoration.underline,
+        ]),
+      );
+      children.add(TextSpan(text: text.substring(from, to), style: markedStyle));
+      if (to < end) {
+        children.add(TextSpan(text: text.substring(to, end), style: spanStyle));
+      }
+    }
+
     // REGEX OTIMIZADA
     // Grupo 1: Strings
     // Grupo 2: Funções
@@ -59,7 +87,7 @@ class SyntaxHighlightingController extends TextEditingController {
     for (final Match match in syntaxRegex.allMatches(text)) {
       // Texto normal antes do match
       if (currentIndex < match.start) {
-        children.add(TextSpan(text: text.substring(currentIndex, match.start), style: style));
+        addSpan(currentIndex, match.start, style);
       }
 
       // Aplica cor baseada no grupo
@@ -74,14 +102,14 @@ class SyntaxHighlightingController extends TextEditingController {
         matchStyle = styles['operator'];
       }
 
-      children.add(TextSpan(text: match.group(0), style: style?.merge(matchStyle) ?? matchStyle));
+      addSpan(match.start, match.end, style?.merge(matchStyle) ?? matchStyle);
 
       currentIndex = match.end;
     }
 
     // Texto restante
     if (currentIndex < text.length) {
-      children.add(TextSpan(text: text.substring(currentIndex), style: style));
+      addSpan(currentIndex, text.length, style);
     }
 
     return TextSpan(style: style, children: children);
